@@ -1,0 +1,1180 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  OWNER
+  FAMILY
+}
+
+enum UserStatus {
+  INVITED
+  ACTIVE
+  REVOKED
+}
+
+enum BedStatus {
+  VACANT
+  OCCUPIED
+  RESERVED
+  UNDER_MAINTENANCE
+}
+
+enum ReservationStatus {
+  ACTIVE
+  CONVERTED
+  CANCELLED
+}
+
+enum ContactType {
+  PARENT
+  GUARDIAN
+  LOCAL_REFERENCE
+}
+
+enum VerificationStatus {
+  MISSING
+  UPLOADED
+  PENDING_VERIFICATION
+  VERIFIED
+  REJECTED
+  EXPIRED
+}
+
+enum TenancyStatus {
+  DRAFT
+  UPCOMING
+  ACTIVE
+  NOTICE_SERVING
+  VACATED
+}
+
+enum DocumentCategory {
+  PHOTOGRAPH
+  MASKED_AADHAAR
+  ALT_IDENTITY_PROOF
+  BIODATA
+  COMPANY_ID
+  EMPLOYMENT_VERIFICATION
+  RENTAL_AGREEMENT
+  POLICE_VERIFICATION
+  PAYMENT_PROOF
+  COMPLAINT_EVIDENCE
+  OTHER
+}
+
+enum ChargeType {
+  RENT
+  ELECTRICITY
+  CLEANING
+  DAMAGE
+  OPENING_RENT_ARREAR
+  OPENING_ELECTRICITY_ARREAR
+  OTHER
+}
+
+enum ChargeStatus {
+  UPCOMING
+  DUE_TODAY
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+  OVERDUE
+  ADJUSTED
+  REVERSED
+}
+
+enum PaymentCategory {
+  RENT
+  ELECTRICITY
+  SECURITY_DEPOSIT
+  OTHER_CHARGES
+  ADVANCE_CREDIT
+  COMBINED
+}
+
+enum PaymentMethod {
+  CASH
+  UPI
+  BANK_TRANSFER
+  OTHER
+}
+
+enum CreditEntryType {
+  ADVANCE_CREATED
+  EXCESS_RENT_CREDIT
+  OPENING_ADVANCE
+  CREDIT_APPLIED
+  CREDIT_REFUNDED
+  CREDIT_REVERSED
+}
+
+enum DepositTxnType {
+  COLLECTION
+  OPENING_BALANCE
+  DEDUCTION
+  REFUND
+  ADJUSTMENT
+  REVERSAL
+}
+
+enum ReceiptType {
+  PAYMENT
+  SECURITY_DEPOSIT
+  FINAL_SETTLEMENT
+}
+
+enum ElectricityBillStatus {
+  DRAFT
+  ALLOCATED
+  PARTIALLY_COLLECTED
+  FULLY_COLLECTED
+  ADJUSTED
+  REVERSED
+}
+
+enum ExpenseCategory {
+  ELECTRICITY_PROVIDER
+  CLEANING
+  PLUMBING
+  ELECTRICAL_REPAIR
+  FURNITURE
+  MATTRESS_REPLACEMENT
+  SOCIETY_MAINTENANCE
+  PROPERTY_REPAIRS
+  INTERNET
+  WATER
+  OTHER
+}
+
+enum NoticeStatus {
+  NOTICE_ACTIVE
+  FULLY_COMPLIANT
+  WITHIN_TOLERANCE
+  INSUFFICIENT_NOTICE
+  WITHDRAWN
+  COMPLETED
+  OWNER_APPROVED_EXCEPTION
+}
+
+enum NoticeCompliance {
+  FULLY_COMPLIANT
+  WITHIN_TOLERANCE
+  INSUFFICIENT_NOTICE
+  NO_NOTICE
+  OWNER_EXCEPTION
+}
+
+enum SettlementStatus {
+  DRAFT
+  PENDING_OWNER_APPROVAL
+  APPROVED
+  REFUND_PENDING
+  RECOVERY_PENDING
+  SETTLED
+  REVERSED
+}
+
+enum SettlementLineItemType {
+  DEPOSIT_HELD
+  FINAL_RENT
+  PREVIOUS_RENT
+  ELECTRICITY
+  CLEANING
+  DAMAGE_DEDUCTION
+  OTHER_CHARGE
+  EXCESS_RENT_CREDIT
+  ADVANCE_CREDIT
+  OWNER_ADJUSTMENT
+}
+
+enum ComplaintSource {
+  ROOMMATE
+  SOCIETY
+  NEIGHBOUR
+  OWNER
+  FAMILY_MEMBER
+  OTHER
+}
+
+enum ComplaintCategory {
+  NOISE
+  CLEANLINESS
+  MISCONDUCT
+  DAMAGE
+  SAFETY_CONCERN
+  SOCIETY_RULE_VIOLATION
+  OTHER
+}
+
+enum ComplaintSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum ComplaintStatus {
+  OPEN
+  UNDER_REVIEW
+  WARNING_ISSUED
+  RESOLVED
+  TERMINATION_REQUESTED
+  CLOSED
+}
+
+enum MaintenancePriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum MaintenanceStatus {
+  REPORTED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum InventoryCategory {
+  BED
+  MATTRESS
+  FAN
+  CUPBOARD
+  APPLIANCE
+  OTHER
+}
+
+enum InventoryCondition {
+  GOOD
+  FAIR
+  NEEDS_REPAIR
+  REPLACED
+}
+
+enum ReminderType {
+  UPCOMING_RENT
+  RENT_DUE_TODAY
+  OVERDUE_RENT
+  PENDING_ELECTRICITY
+  PENDING_DEPOSIT
+  MISSING_DOCUMENTS
+  NOTICE_PERIOD
+  UPCOMING_CHECKOUT
+  POST_CHECKOUT_BALANCE
+}
+
+enum ReminderStatus {
+  GENERATED
+  WHATSAPP_OPENED
+  MANUALLY_CONFIRMED_SENT
+}
+
+enum NotificationCategory {
+  RENT_UPCOMING
+  RENT_OVERDUE
+  UPCOMING_VACANCY
+  PENDING_APPROVAL
+  PENDING_REFUND
+  MISSING_DOCUMENT
+  FAILED_BILLING_JOB
+  CRITICAL_COMPLAINT
+}
+
+enum JobStatus {
+  RUNNING
+  SUCCESS
+  FAILED
+}
+
+model UserProfile {
+  id          String     @id @default(uuid())
+  authUserId  String?    @unique
+  email       String     @unique
+  fullName    String
+  phone       String?
+  role        UserRole   @default(FAMILY)
+  status      UserStatus @default(INVITED)
+  mfaEnabled  Boolean    @default(false)
+  propertyId  String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  property          Property?        @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+  localCredential   LocalCredential?
+  sessions          UserSession[]
+  permissions       UserPermission[]
+  inviteTokens      InviteToken[]
+  auditLogs         AuditLog[]
+}
+
+model LocalCredential {
+  id             String    @id @default(uuid())
+  userId         String    @unique
+  passwordHash   String
+  mfaSecret      String?
+  failedAttempts Int       @default(0)
+  lockedUntil    DateTime?
+  updatedAt      DateTime  @updatedAt
+
+  user UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model UserSession {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  userAgent String?
+  createdAt DateTime  @default(now())
+
+  user UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+}
+
+model UserPermission {
+  id          String   @id @default(uuid())
+  userId      String
+  permission  String
+  granted     Boolean  @default(false)
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+
+  user UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, permission])
+}
+
+model InviteToken {
+  id         String    @id @default(uuid())
+  userId     String
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  acceptedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  user UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model RateLimitBucket {
+  key             String   @id
+  count           Int      @default(0)
+  windowExpiresAt DateTime
+}
+
+model Property {
+  id                String   @id @default(uuid())
+  appName           String   @default("CotLedger")
+  tagline           String   @default("Every cot. Every tenant. Every payment.")
+  name              String
+  address           String
+  city              String
+  district          String
+  state             String
+  pinCode           String
+  propertyType      String
+  accommodationType String
+  listingReference  String?
+  ownerName         String
+  ownerPhone        String
+  ownerEmail        String?
+  photoPath         String?
+  currency          String   @default("INR")
+  timezone          String   @default("Asia/Kolkata")
+  dateFormat        String   @default("DD MMM YYYY")
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  users            UserProfile[]
+  policyVersions   RentalPolicyVersion[]
+  rooms            Room[]
+  beds             Bed[]
+  reservations     BedReservation[]
+  tenants          Tenant[]
+  tenancies        Tenancy[]
+  documents        TenantDocument[]
+  charges          BillingCharge[]
+  payments         Payment[]
+  depositTxns      DepositTransaction[]
+  receipts         Receipt[]
+  electricityBills ElectricityBill[]
+  expenses         Expense[]
+  settlements      Settlement[]
+  complaints       Complaint[]
+  maintenance      MaintenanceRequest[]
+  inventory        InventoryItem[]
+  reminders        Reminder[]
+  notifications    Notification[]
+  auditLogs        AuditLog[]
+}
+
+model RentalPolicyVersion {
+  id                      String   @id @default(uuid())
+  propertyId              String
+  versionNumber           Int
+  effectiveFrom           DateTime @db.Date
+  monthlyRentPaise        Int      @default(200000)
+  securityDepositPaise    Int      @default(500000)
+  cleaningChargePaise     Int      @default(25000)
+  minimumStayMonths       Int      @default(6)
+  noticePeriodMonths      Int      @default(1)
+  noticeToleranceDays     Int      @default(7)
+  rentReminderLeadDays    Int      @default(5)
+  electricitySplitPolicy  String   @default("EQUAL_OVERLAP")
+  monthEndAnchorPolicy    String   @default("RESTORE_ANCHOR")
+  paymentAllocationPolicy String   @default("OLDEST_FIRST")
+  mandatoryDocuments      String[] @default(["PHOTOGRAPH", "MASKED_AADHAAR", "COMPANY_ID"])
+  allowedMimeTypes        String[] @default(["application/pdf", "image/jpeg", "image/png", "image/webp"])
+  maxUploadBytes          Int      @default(5242880)
+  documentRetentionDays   Int      @default(365)
+  termsText               String
+  createdById             String?
+  createdAt               DateTime @default(now())
+  notes                   String?
+
+  property  Property  @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  tenancies Tenancy[]
+
+  @@unique([propertyId, versionNumber])
+}
+
+model Room {
+  id         String @id @default(uuid())
+  propertyId String
+  code       String
+  name       String
+  capacity   Int
+  sortOrder  Int
+
+  property    Property             @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  beds        Bed[]
+  maintenance MaintenanceRequest[]
+  inventory   InventoryItem[]
+
+  @@unique([propertyId, code])
+}
+
+model Bed {
+  id               String    @id @default(uuid())
+  propertyId       String
+  roomId           String
+  code             String    @unique
+  label            String
+  status           BedStatus @default(VACANT)
+  maintenanceNotes String?
+  sortOrder        Int
+
+  property         Property             @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  room             Room                 @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  currentTenancies Tenancy[]            @relation("CurrentBed")
+  occupancies      BedOccupancy[]
+  reservations     BedReservation[]
+  maintenance      MaintenanceRequest[]
+  inventory        InventoryItem[]
+}
+
+model BedReservation {
+  id                  String            @id @default(uuid())
+  propertyId          String
+  bedId               String
+  tenantId            String?
+  applicantName       String
+  applicantPhone      String
+  expectedJoiningDate DateTime          @db.Date
+  status              ReservationStatus @default(ACTIVE)
+  notes               String?
+  createdById         String?
+  createdAt           DateTime          @default(now())
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  bed      Bed      @relation(fields: [bedId], references: [id], onDelete: Restrict)
+  tenant   Tenant?  @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+
+  @@index([bedId, status])
+}
+
+model Tenant {
+  id               String    @id @default(uuid())
+  propertyId       String
+  tenantCode       String    @unique
+  fullLegalName    String
+  preferredName    String?
+  photoPath        String?
+  dateOfBirth      DateTime? @db.Date
+  mobileNumber     String
+  altMobileNumber  String?
+  email            String?
+  permanentAddress String
+  hometown         String?
+  city             String?
+  state            String?
+  pinCode          String?
+  occupation       String?
+  personalNotes    String?
+  consentGiven     Boolean   @default(false)
+  consentTimestamp DateTime?
+  isArchived       Boolean   @default(false)
+  createdById      String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  property     Property          @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  employment   TenantEmployment?
+  contacts     TenantContact[]
+  tenancies    Tenancy[]
+  documents    TenantDocument[]
+  reservations BedReservation[]
+
+  @@index([propertyId, isArchived])
+  @@index([mobileNumber])
+}
+
+model TenantEmployment {
+  id                 String    @id @default(uuid())
+  tenantId           String    @unique
+  companyName        String?
+  employeeId         String?
+  designation        String?
+  officeAddress      String?
+  verificationStatus String    @default("PENDING")
+  verifiedById       String?
+  verifiedAt         DateTime?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model TenantContact {
+  id                 String      @id @default(uuid())
+  tenantId           String
+  contactType        ContactType
+  fullName           String
+  relationship       String
+  primaryPhone       String
+  secondaryPhone     String?
+  address            String?
+  isEmergencyContact Boolean     @default(false)
+  verificationStatus String      @default("PENDING")
+  createdAt          DateTime    @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+model Tenancy {
+  id                        String        @id @default(uuid())
+  propertyId                String
+  tenantId                  String
+  policyVersionId           String
+  currentBedId              String?
+  status                    TenancyStatus @default(DRAFT)
+  joiningDate               DateTime      @db.Date
+  rentCycleAnchorDay        Int
+  monthlyRentPaise          Int
+  requiredDepositPaise      Int
+  minimumStayCompletionDate DateTime      @db.Date
+  billingCommencementDate   DateTime      @db.Date
+  isMigratedOpeningBalance  Boolean       @default(false)
+  lastPaidCycleEndDate      DateTime?     @db.Date
+  expectedVacatingDate      DateTime?     @db.Date
+  actualVacatingDate        DateTime?     @db.Date
+  termsAcknowledgedAt       DateTime?
+  termsAckMethod            String?
+  signedAgreementDocId      String?
+  onboardingStep            Int           @default(1)
+  createdById               String?
+  createdAt                 DateTime      @default(now())
+  updatedAt                 DateTime      @updatedAt
+
+  property               Property                    @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  tenant                 Tenant                      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  policyVersion          RentalPolicyVersion         @relation(fields: [policyVersionId], references: [id], onDelete: Restrict)
+  currentBed             Bed?                        @relation("CurrentBed", fields: [currentBedId], references: [id], onDelete: Restrict)
+  occupancies            BedOccupancy[]
+  checklist              OnboardingChecklist?
+  documents              TenantDocument[]
+  rateHistory            RentalRateHistory[]
+  charges                BillingCharge[]
+  payments               Payment[]
+  creditEntries          CreditLedgerEntry[]
+  depositTxns            DepositTransaction[]
+  receipts               Receipt[]
+  electricityAllocations ElectricityBillAllocation[]
+  openingBalance         OpeningBalance?
+  notices                Notice[]
+  settlements            Settlement[]
+  complaints             Complaint[]
+  reminders              Reminder[]
+
+  @@index([propertyId, status])
+  @@index([tenantId])
+}
+
+model BedOccupancy {
+  id             String    @id @default(uuid())
+  tenancyId      String
+  bedId          String
+  startDate      DateTime  @db.Date
+  endDate        DateTime? @db.Date
+  transferReason String?
+  createdById    String?
+  createdAt      DateTime  @default(now())
+
+  tenancy Tenancy @relation(fields: [tenancyId], references: [id], onDelete: Restrict)
+  bed     Bed     @relation(fields: [bedId], references: [id], onDelete: Restrict)
+
+  @@index([tenancyId, endDate])
+  @@index([bedId, endDate])
+}
+
+model OnboardingChecklist {
+  id                       String   @id @default(uuid())
+  tenancyId                String   @unique
+  personalDetailsDone      Boolean  @default(false)
+  photoUploaded            Boolean  @default(false)
+  identityVerified         Boolean  @default(false)
+  biodataCollected         Boolean  @default(false)
+  companyIdVerified        Boolean  @default(false)
+  parentContactCollected   Boolean  @default(false)
+  localReferenceCollected  Boolean  @default(false)
+  depositRecorded          Boolean  @default(false)
+  firstRentRecorded        Boolean  @default(false)
+  bedAllocated             Boolean  @default(false)
+  termsAcknowledged        Boolean  @default(false)
+  policeVerificationDone   Boolean  @default(false)
+  updatedAt                DateTime @updatedAt
+
+  tenancy Tenancy @relation(fields: [tenancyId], references: [id], onDelete: Cascade)
+}
+
+model TenantDocument {
+  id                   String             @id @default(uuid())
+  propertyId           String
+  tenantId             String
+  tenancyId            String?
+  category             DocumentCategory
+  originalFileName     String
+  storagePath          String
+  mimeType             String
+  fileSizeBytes        Int
+  maskedReference      String?
+  verificationStatus   VerificationStatus @default(UPLOADED)
+  verifiedById         String?
+  verifiedAt           DateTime?
+  rejectionReason      String?
+  expiryDate           DateTime?          @db.Date
+  retentionDeleteAfter DateTime?          @db.Date
+  deletedAt            DateTime?
+  deletedById          String?
+  notes                String?
+  uploadedById         String?
+  createdAt            DateTime           @default(now())
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  tenancy  Tenancy? @relation(fields: [tenancyId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, category, deletedAt])
+}
+
+model RentalRateHistory {
+  id               String   @id @default(uuid())
+  tenancyId        String
+  monthlyRentPaise Int
+  effectiveFrom    DateTime @db.Date
+  reason           String
+  approvedById     String?
+  createdAt        DateTime @default(now())
+
+  tenancy Tenancy @relation(fields: [tenancyId], references: [id], onDelete: Restrict)
+
+  @@index([tenancyId, effectiveFrom])
+}
+
+model BillingCharge {
+  id                      String       @id @default(uuid())
+  propertyId              String
+  tenancyId               String
+  chargeType              ChargeType
+  cycleIndex              Int?
+  periodStart             DateTime?    @db.Date
+  periodEndExclusive      DateTime?    @db.Date
+  dueDate                 DateTime     @db.Date
+  originalAmountPaise     Int
+  adjustedAmountPaise     Int
+  status                  ChargeStatus @default(UNPAID)
+  description             String
+  electricityAllocationId String?      @unique
+  settlementId            String?
+  isReversed              Boolean      @default(false)
+  reversedById            String?
+  reversedAt              DateTime?
+  reversalReason          String?
+  createdById             String?
+  createdAt               DateTime     @default(now())
+
+  property              Property                   @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  tenancy               Tenancy                    @relation(fields: [tenancyId], references: [id], onDelete: Restrict)
+  electricityAllocation ElectricityBillAllocation? @relation(fields: [electricityAllocationId], references: [id], onDelete: Restrict)
+  adjustments           ChargeAdjustment[]
+  allocations           PaymentAllocation[]
+  creditApplications    CreditLedgerEntry[]
+
+  @@index([propertyId, dueDate, status])
+  @@index([tenancyId, chargeType, status])
+}
+
+model ChargeAdjustment {
+  id           String   @id @default(uuid())
+  chargeId     String
+  deltaPaise   Int
+  reason       String
+  approvedById String?
+  createdAt    DateTime @default(now())
+
+  charge BillingCharge @relation(fields: [chargeId], references: [id], onDelete: Restrict)
+}
+
+model Payment {
+  id                String          @id @default(uuid())
+  propertyId        String
+  tenancyId         String
+  paymentCategory   PaymentCategory
+  amountPaise       Int
+  paymentDate       DateTime        @db.Date
+  paymentMethod     PaymentMethod
+  transactionRef    String?
+  proofDocId        String?
+  notes             String?
+  isReversed        Boolean         @default(false)
+  reversedAt        DateTime?
+  reversedById      String?
+  reversalReason    String?
+  replacesPaymentId String?
+  idempotencyKey    String?         @unique
+  recordedById      String?
+  createdAt         DateTime        @default(now())
+
+  property      Property             @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  tenancy       Tenancy              @relation(fields: [tenancyId], references: [id], onDelete: Restrict)
+  allocations   PaymentAllocation[]
+  creditEntries CreditLedgerEntry[]
+  depositTxns   DepositTransaction[]
+  receipts      Receipt[]
+
+  @@index([propertyId, paymentDate])
+  @@index([tenancyId, isReversed])
+}
+
+model PaymentAllocation {
+  id          String   @id @default(uuid())
+  paymentId   String
+  chargeId    String
+  amountPaise Int
+  isReversed  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  payment Payment       @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  charge  BillingCharge @relation(fields: [chargeId], references: [id], onDelete: Restrict)
+
+  @@index([chargeId, isReversed])
+  @@index([paymentId])
+}
+
+model CreditLedgerEntry {
+  id                String          @id @default(uuid())
+  tenancyId         String
+  sourcePaymentId   String?
+  appliedToChargeId String?
+  settlementId      String?
+  entryType         CreditEntryType
+  amountPaise       Int
+  notes             String?
+  createdById       String?
+  createdAt         DateTime        @default(now())
+
+  tenancy         Tenancy        @relation(fields: [tenancyId], references: [id], onDelete: Restrict)
+  sourcePayment   Payment?       @relation(fields: [sourcePaymentId], references: [id], onDelete: Restrict)
+  appliedToCharge BillingCharge? @relation(fields: [appliedToChargeId], references: [id], onDelete: Restrict)
+  settlement      Settlement?    @relation(fields: [settlementId], references: [id], onDelete: Restrict)
+
+  @@index([tenancyId])
+}
+
+model DepositTransaction {
+  id             String         @id @default(uuid())
+  propertyId     String
+  tenancyId      String
+  paymentId      String?
+  settlementId   String?
+  txnType        DepositTxnType
+  amountPaise    Int
+  paymentMethod  PaymentMethod?
+  transactionRef String?
+  txnDate        DateTime       @db.Date
+  reason         String?
+  approvedById   String?
+  recordedById   String?
+  isReversed     Boolean        @default(false)
+  createdAt      DateTime       @default(now())
+
+  property   Property    @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  tenancy    Tenancy     @relation(fields: [tenancyId], references: [id], onDelete: Restrict)
+  payment    Payment?    @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  settlement Settlement? @relation(fields: [settlementId], references: [id], onDelete: Restrict)
+
+  @@index([tenancyId, isReversed])
+}
+
+model Receipt {
+  id             String      @id @default(uuid())
+  propertyId     String
+  receiptNumber  String      @unique
+  receiptType    ReceiptType
+  paymentId      String?
+  settlementId   String?
+  tenancyId      String
+  amountPaise    Int
+  isReversed     Boolean     @default(false)
+  reversedReason String?
+  generatedById  String?
+  generatedAt    DateTime    @default(now())
+
+  property   Property    @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  tenancy    Tenancy     @relation(fields: [tenancyId], references: [id], onDelete: Restrict)
+  payment    Payment?    @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  settlement Settlement? @relation(fields: [settlementId], references: [id], onDelete: Restrict)
+}
+
+model ElectricityBill {
+  id                 String                @id @default(uuid())
+  propertyId         String
+  billNumber         String?
+  periodStart        DateTime              @db.Date
+  periodEnd          DateTime              @db.Date
+  issueDate          DateTime              @db.Date
+  dueDate            DateTime              @db.Date
+  totalAmountPaise   Int
+  meterReading       String?
+  unitsConsumed      Int?
+  billDocId          String?
+  notes              String?
+  status             ElectricityBillStatus @default(DRAFT)
+  providerPaid       Boolean               @default(false)
+  providerPaidDate   DateTime?             @db.Date
+  providerPaymentRef String?
+  confirmedById      String?
+  confirmedAt        DateTime?
+  createdById        String?
+  createdAt          DateTime              @default(now())
+
+  property    Property                    @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  allocations ElectricityBillAllocation[]
+  expenses    Expense[]
+
+  @@index([propertyId, periodStart, periodEnd])
+}
+
+model ElectricityBillAllocation {
+  id                String   @id @default(uuid())
+  billId            String
+  tenancyId         String
+  amountPaise       Int
+  eligibilityReason String
+  isOwnerAdjusted   Boolean  @default(false)
+  isReversed        Boolean  @default(false)
+  createdAt         DateTime @default(now())
+
+  bill    ElectricityBill @relation(fields: [billId], references: [id], onDelete: Restrict)
+  tenancy Tenancy         @relation(fields: [tenancyId], references: [id], onDelete: Restrict)
+  charge  BillingCharge?
+
+  @@index([billId, isReversed])
+}
+
+model OpeningBalance {
+  id                             String    @id @default(uuid())
+  tenancyId                      String    @unique
+  originalJoiningDate            DateTime  @db.Date
+  billingCommencementDate        DateTime  @db.Date
+  lastPaidCycleEndDate           DateTime? @db.Date
+  depositHeldPaise               Int       @default(0)
+  previousRentArrearsPaise       Int       @default(0)
+  previousElectricityArrearsPaise Int      @default(0)
+  otherChargesPaise              Int       @default(0)
+  advanceCreditPaise             Int       @default(0)
+  notes                          String?
+  createdById                    String?
+  createdAt                      DateTime  @default(now())
+
+  tenancy Tenancy @relation(fields: [tenancyId], references: [id], onDelete: Restrict)
+}
+
+model Expense {
+  id                String          @id @default(uuid())
+  propertyId        String
+  category          ExpenseCategory
+  amountPaise       Int
+  expenseDate       DateTime        @db.Date
+  vendor            String?
+  paymentMethod     PaymentMethod
+  invoiceDocId      String?
+  electricityBillId String?
+  notes             String?
+  isReversed        Boolean         @default(false)
+  recordedById      String?
+  createdAt         DateTime        @default(now())
+
+  property        Property         @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  electricityBill ElectricityBill? @relation(fields: [electricityBillId], references: [id], onDelete: SetNull)
+
+  @@index([propertyId, expenseDate, category])
+}
+
+model Notice {
+  id                   String       @id @default(uuid())
+  tenancyId            String
+  submissionDate       DateTime     @db.Date
+  expectedVacatingDate DateTime     @db.Date
+  fullyCompliantDate   DateTime     @db.Date
+  earliestToleratedDate DateTime    @db.Date
+  actualVacatingDate   DateTime?    @db.Date
+  status               NoticeStatus @default(NOTICE_ACTIVE)
+  evidenceDocId        String?
+  notes                String?
+  withdrawnReason      String?
+  createdById          String?
+  updatedById          String?
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+
+  tenancy     Tenancy      @relation(fields: [tenancyId], references: [id], onDelete: Restrict)
+  settlements Settlement[]
+
+  @@index([tenancyId, status])
+}
+
+model Settlement {
+  id                        String           @id @default(uuid())
+  propertyId                String
+  tenancyId                 String
+  noticeId                  String?
+  actualVacatingDate        DateTime         @db.Date
+  lastChargeableDate        DateTime         @db.Date
+  finalCycleStart           DateTime         @db.Date
+  finalCycleEndExclusive    DateTime         @db.Date
+  chargeableDays            Int
+  totalCycleDays            Int
+  noticeCompliance          NoticeCompliance
+  lockInCompliant           Boolean
+  earlyCheckoutApproved     Boolean          @default(false)
+  earlyCheckoutApprovedById String?
+  earlyCheckoutApprovedAt   DateTime?
+  earlyCheckoutReason       String?
+  status                    SettlementStatus @default(DRAFT)
+  availableDepositPaise     Int
+  calculatedFinalRentPaise  Int
+  overriddenFinalRentPaise  Int?
+  previousRentArrearsPaise  Int
+  pendingElectricityPaise   Int
+  provisionalElectricityPaise Int            @default(0)
+  cleaningChargePaise       Int
+  overriddenCleaningPaise   Int?
+  otherDeductionsPaise      Int              @default(0)
+  eligibleCreditsPaise      Int              @default(0)
+  settlementBalancePaise    Int
+  overrideReason            String?
+  approvedById              String?
+  approvedAt                DateTime?
+  actualRefundPaidPaise     Int              @default(0)
+  refundPaidDate            DateTime?        @db.Date
+  refundPaymentMethod       PaymentMethod?
+  refundTransactionRef      String?
+  refundRecordedById        String?
+  reversedById              String?
+  reversedAt                DateTime?
+  reversalReason            String?
+  createdById               String?
+  createdAt                 DateTime         @default(now())
+  updatedAt                 DateTime         @updatedAt
+
+  property      Property             @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  tenancy       Tenancy              @relation(fields: [tenancyId], references: [id], onDelete: Restrict)
+  notice        Notice?              @relation(fields: [noticeId], references: [id], onDelete: SetNull)
+  lineItems     SettlementLineItem[]
+  creditEntries CreditLedgerEntry[]
+  depositTxns   DepositTransaction[]
+  receipts      Receipt[]
+
+  @@index([propertyId, status])
+  @@index([tenancyId])
+}
+
+model SettlementLineItem {
+  id                  String                 @id @default(uuid())
+  settlementId        String
+  itemType            SettlementLineItemType
+  label               String
+  calculatedAmountPaise Int
+  finalAmountPaise    Int
+  notes               String?
+  evidenceDocId       String?
+  createdAt           DateTime               @default(now())
+
+  settlement Settlement @relation(fields: [settlementId], references: [id], onDelete: Cascade)
+}
+
+model Complaint {
+  id                 String            @id @default(uuid())
+  propertyId         String
+  tenancyId          String
+  complaintDate      DateTime          @db.Date
+  source             ComplaintSource
+  category           ComplaintCategory
+  severity           ComplaintSeverity
+  description        String
+  evidenceDocId      String?
+  reportedById       String?
+  assignedReviewerId String?
+  status             ComplaintStatus   @default(OPEN)
+  resolution         String?
+  actionTaken        String?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  tenancy  Tenancy  @relation(fields: [tenancyId], references: [id], onDelete: Restrict)
+
+  @@index([propertyId, status])
+}
+
+model MaintenanceRequest {
+  id                 String              @id @default(uuid())
+  propertyId         String
+  roomId             String?
+  bedId              String?
+  issueDescription   String
+  reportedDate       DateTime            @db.Date
+  priority           MaintenancePriority @default(MEDIUM)
+  assignedTo         String?
+  estimatedCostPaise Int?
+  actualCostPaise    Int?
+  status             MaintenanceStatus   @default(REPORTED)
+  completionDate     DateTime?           @db.Date
+  notes              String?
+  recordedById       String?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  room     Room?    @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  bed      Bed?     @relation(fields: [bedId], references: [id], onDelete: SetNull)
+
+  @@index([propertyId, status])
+}
+
+model InventoryItem {
+  id           String             @id @default(uuid())
+  propertyId   String
+  roomId       String?
+  bedId        String?
+  category     InventoryCategory
+  name         String
+  assetTag     String?
+  condition    InventoryCondition @default(GOOD)
+  purchaseDate DateTime?          @db.Date
+  notes        String?
+  updatedAt    DateTime           @updatedAt
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  room     Room?    @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  bed      Bed?     @relation(fields: [bedId], references: [id], onDelete: SetNull)
+}
+
+model Reminder {
+  id             String         @id @default(uuid())
+  propertyId     String
+  tenancyId      String
+  reminderType   ReminderType
+  recipientPhone String
+  messageText    String
+  whatsappUrl    String
+  status         ReminderStatus @default(GENERATED)
+  generatedById  String?
+  generatedAt    DateTime       @default(now())
+  openedAt       DateTime?
+  confirmedAt    DateTime?
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  tenancy  Tenancy  @relation(fields: [tenancyId], references: [id], onDelete: Restrict)
+
+  @@index([propertyId, generatedAt])
+}
+
+model Notification {
+  id        String               @id @default(uuid())
+  propertyId String
+  eventKey  String               @unique
+  category  NotificationCategory
+  title     String
+  message   String
+  actionUrl String?
+  isRead    Boolean              @default(false)
+  readAt    DateTime?
+  createdAt DateTime             @default(now())
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+
+  @@index([propertyId, isRead, createdAt])
+}
+
+model AuditLog {
+  id             String   @id @default(uuid())
+  propertyId     String?
+  actorId        String?
+  actorRole      String
+  action         String
+  entityType     String
+  entityId       String
+  previousValues Json?
+  newValues      Json?
+  reason         String?
+  approvalRef    String?
+  correlationId  String
+  createdAt      DateTime @default(now())
+
+  property Property?    @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  actor    UserProfile? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([propertyId, createdAt])
+  @@index([entityType, entityId])
+}
+
+model ScheduledJobRun {
+  id                 String    @id @default(uuid())
+  jobName            String
+  status             JobStatus
+  startedAt          DateTime  @default(now())
+  finishedAt         DateTime?
+  chargesCreated     Int       @default(0)
+  tenanciesProcessed Int       @default(0)
+  errorMessage       String?
+  triggeredBy        String    @default("CRON")
+
+  @@index([jobName, startedAt])
+}
+
+model IdempotencyRecord {
+  id           String   @id @default(uuid())
+  key          String   @unique
+  operation    String
+  responseJson Json
+  createdAt    DateTime @default(now())
+}
