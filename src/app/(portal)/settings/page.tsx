@@ -2,18 +2,38 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, LogOut, ShieldCheck } from "lucide-react";
-import { Card, MoneyText, PageHeader, SkeletonBlock } from "@/components/ui/primitives";
+import {
+  AlertTriangle,
+  Building2,
+  LogOut,
+  Palette,
+  Scale,
+  ShieldCheck,
+} from "lucide-react";
+import {
+  GlassCard,
+  GlassTabs,
+  MoneyText,
+  PageHeader,
+  SectionHeader,
+  SkeletonBlock,
+  StatusBadge,
+} from "@/components/ui/primitives";
+import { ConfirmDialog, ModalDialog } from "@/components/ui/modal-dialog";
+import { InlineFieldError, notify } from "@/components/ui/feedback";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { formatIndianDate, todayIST } from "@/lib/dates/calendar";
 import { rupeesToPaise } from "@/lib/money/paise";
-import { toast } from "sonner";
+import { fromCaughtError, readApiResponse } from "@/lib/errors/client-errors";
+
+type SettingsSection = "appearance" | "property" | "policies" | "security";
 
 export default function SettingsPage() {
   const router = useRouter();
   const [data, setData] = useState<any>(null);
   const [me, setMe] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [section, setSection] = useState<SettingsSection>("appearance");
 
   // Property fields
   const [appName, setAppName] = useState("CotLedger");
@@ -34,10 +54,15 @@ export default function SettingsPage() {
   const [retentionDays, setRetentionDays] = useState("365");
   const [termsText, setTermsText] = useState("");
   const [policyNote, setPolicyNote] = useState("");
+  const [policyPreviewOpen, setPolicyPreviewOpen] = useState(false);
 
   // MFA setup
   const [mfaSetup, setMfaSetup] = useState<{ secretBase32: string; otpauthUri: string } | null>(null);
   const [mfaCode, setMfaCode] = useState("");
+  const [policyNoteError, setPolicyNoteError] = useState("");
+  const [logoutAllOpen, setLogoutAllOpen] = useState(false);
+  const [disableMfaOpen, setDisableMfaOpen] = useState(false);
+  const [actionWorking, setActionWorking] = useState(false);
 
   async function loadSettings() {
     try {
@@ -68,7 +93,7 @@ export default function SettingsPage() {
         setTermsText(p.termsText);
       }
     } catch {
-      toast.error("Failed to load settings");
+      notify.error("Failed to load settings");
     } finally {
       setLoading(false);
     }
@@ -86,51 +111,74 @@ export default function SettingsPage() {
 
   async function saveProperty(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch("/api/settings", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        property: { appName, tagline, name: propName, address, ownerName, ownerPhone },
-      }),
-    });
-    const json = await res.json();
-    if (res.ok) {
-      toast.success("Property & branding settings saved");
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          property: { appName, tagline, name: propName, address, ownerName, ownerPhone },
+        }),
+      });
+      const parsed = await readApiResponse(res, "Only the owner can update property settings.");
+      if (!parsed.ok) {
+        notify.error(parsed.error.title, parsed.error.message);
+        return;
+      }
+      notify.success("Property & branding saved");
       router.refresh();
-    } else {
-      toast.error(json.error || "Only the owner can update property settings");
+    } catch (err) {
+      const info = fromCaughtError(err);
+      notify.error(info.title, info.message);
     }
   }
 
-  async function saveNewPolicyVersion(e: React.FormEvent) {
-    e.preventDefault();
-    const res = await fetch("/api/settings", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        financialPolicy: {
-          effectiveFrom,
-          monthlyRentPaise: rupeesToPaise(monthlyRent),
-          securityDepositPaise: rupeesToPaise(securityDeposit),
-          cleaningChargePaise: rupeesToPaise(cleaningCharge),
-          minimumStayMonths: Number(minStayMonths),
-          noticePeriodMonths: Number(noticeMonths),
-          noticeToleranceDays: Number(toleranceDays),
-          rentReminderLeadDays: 5,
-          documentRetentionDays: Number(retentionDays),
-          mandatoryDocuments: data.currentPolicy?.mandatoryDocuments || ["PHOTOGRAPH", "MASKED_AADHAAR", "COMPANY_ID"],
-          termsText,
-          notes: policyNote || "Updated property policy",
-        },
-      }),
-    });
-    const json = await res.json();
-    if (res.ok) {
-      toast.success(`Created Policy v${json.newPolicy.versionNumber} (historical tenancies unaffected)`);
+  async function confirmPublishPolicy() {
+    setActionWorking(true);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          financialPolicy: {
+            effectiveFrom,
+            monthlyRentPaise: rupeesToPaise(monthlyRent),
+            securityDepositPaise: rupeesToPaise(securityDeposit),
+            cleaningChargePaise: rupeesToPaise(cleaningCharge),
+            minimumStayMonths: Number(minStayMonths),
+            noticePeriodMonths: Number(noticeMonths),
+            noticeToleranceDays: Number(toleranceDays),
+            rentReminderLeadDays: 5,
+            documentRetentionDays: Number(retentionDays),
+            mandatoryDocuments: data.currentPolicy?.mandatoryDocuments || [
+              "PHOTOGRAPH",
+              "MASKED_AADHAAR",
+              "COMPANY_ID",
+            ],
+            termsText,
+            notes: policyNote.trim() || "Updated property policy",
+          },
+        }),
+      });
+      const parsed = await readApiResponse<{ newPolicy: { versionNumber: number } }>(
+        res,
+        "Only the owner can publish a new policy version."
+      );
+      if (!parsed.ok) {
+        notify.error(parsed.error.title, parsed.error.message);
+        return;
+      }
+      notify.success(
+        `Published Policy v${parsed.data.newPolicy.versionNumber}`,
+        "Applies only to eligible future tenancies."
+      );
+      setPolicyPreviewOpen(false);
       setPolicyNote("");
-      loadSettings();
-    } else {
-      toast.error(json.error || "Only the owner can publish a new policy version");
+      await loadSettings();
+    } catch (err) {
+      const info = fromCaughtError(err);
+      notify.error(info.title, info.message);
+    } finally {
+      setActionWorking(false);
     }
   }
 
@@ -142,28 +190,45 @@ export default function SettingsPage() {
   }
 
   async function toggleMfa(action: "enable" | "disable") {
-    const res = await fetch("/api/auth/mfa", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, code: mfaCode }),
-    });
-    const json = await res.json();
-    if (res.ok) {
-      toast.success(action === "enable" ? "Two-factor authentication enabled" : "MFA disabled");
+    if (action === "enable" && mfaCode.trim().length !== 6) {
+      notify.error("Enter 6-digit code", "Verify the 6-digit authenticator code first.");
+      return;
+    }
+    setActionWorking(true);
+    try {
+      const res = await fetch("/api/auth/mfa", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, code: mfaCode }),
+      });
+      const parsed = await readApiResponse(res, "MFA configuration failed.");
+      if (!parsed.ok) {
+        notify.error(parsed.error.title, parsed.error.message);
+        return;
+      }
+      notify.success(
+        action === "enable" ? "Two-factor authentication enabled" : "MFA disabled"
+      );
+      setDisableMfaOpen(false);
       setMfaSetup(null);
       setMfaCode("");
-      loadSettings();
-    } else {
-      toast.error(json.error || "MFA update failed");
+      await loadSettings();
+    } catch (err) {
+      const info = fromCaughtError(err);
+      notify.error(info.title, info.message);
+    } finally {
+      setActionWorking(false);
     }
   }
 
   async function logoutAllSessions() {
+    setActionWorking(true);
     await fetch("/api/auth/logout", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ allSessions: true }),
     });
+    setLogoutAllOpen(false);
     router.push("/login");
     router.refresh();
   }
@@ -173,47 +238,234 @@ export default function SettingsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
+        eyebrow="Workspace Configuration"
         title="Settings & Financial Policies"
-        subtitle="Configure appearance, account security (MFA), property branding, and versioned financial policies"
+        subtitle="Manage appearance, property branding, versioned financial policies, and account MFA security."
       />
 
-      {/* Appearance & Account Security */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Card className="p-5 space-y-4">
-          <h2 className="text-base font-semibold">Appearance &amp; Theme</h2>
+      <GlassTabs
+        ariaLabel="Settings categories"
+        value={section}
+        onChange={setSection}
+        tabs={[
+          { id: "appearance", label: "Appearance" },
+          { id: "property", label: "Property & Branding" },
+          { id: "policies", label: "Rental Policies" },
+          { id: "security", label: "Account & Security" },
+        ]}
+      />
+
+      {section === "appearance" && (
+        <GlassCard className="space-y-4">
+          <div className="flex items-center gap-2">
+            <Palette className="h-4 w-4 text-[var(--accent-ink)]" aria-hidden="true" />
+            <h2 className="heading-section">Theme &amp; Visual Preference</h2>
+          </div>
           <p className="text-xs text-[var(--text-secondary)]">
-            Choose System default, Light mode, or Dark mode. Your preference is saved across sessions.
+            Switch between System automatic matching, Light pearl-glass mode, and Dark obsidian-indigo mode.
           </p>
           <ThemeToggle />
-        </Card>
+        </GlassCard>
+      )}
 
-        <Card className="p-5 space-y-4">
+      {section === "property" && (
+        <GlassCard className="space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <ShieldCheck className="h-5 w-5 text-blue-600" aria-hidden="true" />
-              <h2 className="text-base font-semibold">Account Security &amp; MFA</h2>
+              <Building2 className="h-4 w-4 text-[var(--accent-ink)]" aria-hidden="true" />
+              <h2 className="heading-section">Property &amp; Branding (Owner Only)</h2>
+            </div>
+            {me?.role !== "OWNER" && <StatusBadge label="Read only" variant="neutral" />}
+          </div>
+          <form onSubmit={saveProperty} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium">Application Name</label>
+              <input value={appName} onChange={(e) => setAppName(e.target.value)} className="glass-input h-10 w-full px-3 text-sm" />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium">Property Name</label>
+              <input value={propName} onChange={(e) => setPropName(e.target.value)} className="glass-input h-10 w-full px-3 text-sm" />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium">Tagline</label>
+              <input value={tagline} onChange={(e) => setTagline(e.target.value)} className="glass-input h-10 w-full px-3 text-sm" />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium">Address</label>
+              <input value={address} onChange={(e) => setAddress(e.target.value)} className="glass-input h-10 w-full px-3 text-sm" />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium">Owner Name</label>
+              <input value={ownerName} onChange={(e) => setOwnerName(e.target.value)} className="glass-input h-10 w-full px-3 text-sm" />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium">Owner Phone</label>
+              <input value={ownerPhone} onChange={(e) => setOwnerPhone(e.target.value)} className="glass-input h-10 w-full px-3 text-sm" />
+            </div>
+            <div className="sm:col-span-2 flex justify-end">
+              <button
+                type="submit"
+                disabled={me?.role !== "OWNER"}
+                className="glass-button-primary px-4 py-2 text-xs font-semibold disabled:opacity-45"
+              >
+                Save Property Settings
+              </button>
+            </div>
+          </form>
+        </GlassCard>
+      )}
+
+      {section === "policies" && (
+        <div className="space-y-5">
+          <GlassCard className="space-y-4">
+            <div className="flex items-center gap-2">
+              <Scale className="h-4 w-4 text-[var(--accent-ink)]" aria-hidden="true" />
+              <h2 className="heading-section">
+                Publish New Financial Policy Version (Active: v{data.currentPolicy?.versionNumber ?? 1})
+              </h2>
+            </div>
+
+            <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                Policy edits create a new immutable version from the chosen effective date. Existing financial charges, settlements, and historical agreements are never altered retroactively.
+              </span>
+            </div>
+
+            <form
+              noValidate
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (policyNote.trim().length < 3) {
+                  setPolicyNoteError("Enter a change reason (at least 3 characters).");
+                  return;
+                }
+                setPolicyNoteError("");
+                setPolicyPreviewOpen(true);
+              }}
+              className="grid grid-cols-1 gap-4 sm:grid-cols-4"
+            >
+              <div>
+                <label className="mb-1 block text-xs font-medium">Effective From</label>
+                <input type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} className="glass-input h-10 w-full px-3 text-sm" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">Monthly Rent (₹)</label>
+                <input inputMode="decimal" value={monthlyRent} onChange={(e) => setMonthlyRent(e.target.value)} className="glass-input h-10 w-full px-3 text-sm tabular-nums" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">Security Deposit (₹)</label>
+                <input inputMode="decimal" value={securityDeposit} onChange={(e) => setSecurityDeposit(e.target.value)} className="glass-input h-10 w-full px-3 text-sm tabular-nums" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">Checkout Cleaning (₹)</label>
+                <input inputMode="decimal" value={cleaningCharge} onChange={(e) => setCleaningCharge(e.target.value)} className="glass-input h-10 w-full px-3 text-sm tabular-nums" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">Min Stay (Months)</label>
+                <input inputMode="numeric" value={minStayMonths} onChange={(e) => setMinStayMonths(e.target.value)} className="glass-input h-10 w-full px-3 text-sm" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">Notice (Months)</label>
+                <input inputMode="numeric" value={noticeMonths} onChange={(e) => setNoticeMonths(e.target.value)} className="glass-input h-10 w-full px-3 text-sm" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">Notice Tolerance (Days)</label>
+                <input inputMode="numeric" value={toleranceDays} onChange={(e) => setToleranceDays(e.target.value)} className="glass-input h-10 w-full px-3 text-sm" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">Doc Retention (Days)</label>
+                <input inputMode="numeric" value={retentionDays} onChange={(e) => setRetentionDays(e.target.value)} className="glass-input h-10 w-full px-3 text-sm" />
+              </div>
+              <div className="sm:col-span-4">
+                <label className="mb-1 block text-xs font-medium">Rental Terms &amp; Conditions</label>
+                <textarea rows={5} value={termsText} onChange={(e) => setTermsText(e.target.value)} className="glass-input w-full p-3 text-xs" />
+              </div>
+              <div className="sm:col-span-3">
+                <label className="mb-1 block text-xs font-medium">Version Change Reason *</label>
+                <input
+                  value={policyNote}
+                  onChange={(e) => {
+                    setPolicyNote(e.target.value);
+                    if (policyNoteError) setPolicyNoteError("");
+                  }}
+                  placeholder="e.g. Annual rent revision for new tenancies"
+                  className={`glass-input h-10 w-full px-3 text-sm ${
+                    policyNoteError ? "!border-[#B81D1D]" : ""
+                  }`}
+                />
+                <InlineFieldError message={policyNoteError} />
+              </div>
+              <div className="flex items-end justify-end">
+                <button
+                  type="submit"
+                  disabled={me?.role !== "OWNER"}
+                  className="glass-button-primary h-10 px-4 text-xs font-semibold disabled:opacity-45"
+                >
+                  Preview &amp; Publish Policy
+                </button>
+              </div>
+            </form>
+          </GlassCard>
+
+          <GlassCard>
+            <SectionHeader title="Policy Version History" subtitle="Immutable chronological policy archive" />
+            <div className="mt-3 space-y-2">
+              {(data.policyVersions || []).map((v: any) => (
+                <div
+                  key={v.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-subtle)] p-3 text-xs"
+                >
+                  <span>
+                    <strong>v{v.versionNumber}</strong> (Effective{" "}
+                    {formatIndianDate(v.effectiveFrom)}) · {v.notes || "—"}
+                  </span>
+                  <span className="tabular-nums">
+                    Rent <MoneyText paise={v.monthlyRentPaise} /> · Deposit{" "}
+                    <MoneyText paise={v.securityDepositPaise} /> · Cleaning{" "}
+                    <MoneyText paise={v.cleaningChargePaise} />
+                  </span>
+                </div>
+              ))}
+            </div>
+          </GlassCard>
+        </div>
+      )}
+
+      {section === "security" && (
+        <GlassCard className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-5 w-5 text-[var(--accent-ink)]" aria-hidden="true" />
+              <h2 className="heading-section">Account Security &amp; Two-Factor Auth</h2>
             </div>
             <button
               type="button"
-              onClick={logoutAllSessions}
-              className="inline-flex items-center gap-1 rounded-xl border border-red-500/30 px-3 py-1.5 text-xs font-medium text-red-600"
+              onClick={() => setLogoutAllOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#B81D1D]/30 px-3 py-1.5 text-xs font-medium text-[var(--danger-ink)] hover:bg-[#B81D1D]/10"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
               Log out all sessions
             </button>
           </div>
           <p className="text-xs text-[var(--text-secondary)]">
-            Signed in as <strong>{me?.email}</strong> ({me?.role}) • MFA:{" "}
+            Signed in as <strong>{me?.email}</strong> ({me?.role}) · MFA:{" "}
             <strong>{me?.mfaEnabled ? "Enabled" : "Not enabled"}</strong>
           </p>
           {me?.mfaEnabled ? (
-            <button type="button" onClick={() => toggleMfa("disable")} className="rounded-xl border border-[var(--border-subtle)] px-3.5 py-2 text-xs font-medium">
+            <button
+              type="button"
+              onClick={() => setDisableMfaOpen(true)}
+              className="glass-button-secondary px-3.5 py-2 text-xs font-medium"
+            >
               Disable Authenticator MFA
             </button>
           ) : mfaSetup ? (
-            <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-3 text-xs">
-              <p className="font-semibold">Add this secret key to Google Authenticator / 1Password:</p>
-              <code className="block rounded-lg bg-[var(--bg-card)] p-2 font-mono text-xs select-all">
+            <div className="space-y-3 rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-bg-subtle)] p-4 text-xs">
+              <p className="font-semibold">
+                Add this secret key to Google Authenticator / 1Password:
+              </p>
+              <code className="block rounded-xl bg-[var(--bg-card)] p-2.5 font-mono text-xs select-all border border-[var(--border-subtle)]">
                 {mfaSetup.secretBase32}
               </code>
               <div className="flex gap-2">
@@ -222,132 +474,97 @@ export default function SettingsPage() {
                   maxLength={6}
                   value={mfaCode}
                   onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, ""))}
-                  className="h-9 w-40 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs tabular-nums"
+                  className="glass-input h-9 w-40 px-3 text-xs tabular-nums"
                 />
-                <button type="button" onClick={() => toggleMfa("enable")} className="btn-primary px-3.5 text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() => toggleMfa("enable")}
+                  className="glass-button-primary px-3.5 text-xs font-semibold"
+                >
                   Verify &amp; Enable
                 </button>
               </div>
             </div>
           ) : (
-            <button type="button" onClick={startMfaSetup} className="btn-primary px-4 py-2 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={startMfaSetup}
+              className="glass-button-primary px-4 py-2 text-xs font-semibold"
+            >
               Set up TOTP Authenticator (MFA)
             </button>
           )}
-        </Card>
-      </div>
+        </GlassCard>
+      )}
 
-      {/* Property Branding (Owner) */}
-      <Card className="p-5">
-        <h2 className="mb-4 text-base font-semibold">Property &amp; Branding Settings (Owner Only)</h2>
-        <form onSubmit={saveProperty} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-medium">Application Name</label>
-            <input value={appName} onChange={(e) => setAppName(e.target.value)} className="h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm" />
+      {/* Policy Version Confirmation Preview Modal */}
+      <ModalDialog
+        open={policyPreviewOpen}
+        onClose={() => setPolicyPreviewOpen(false)}
+        title="Confirm New Policy Version"
+        subtitle="Existing charges and historical tenancies remain untouched"
+      >
+        <div className="space-y-4 text-xs">
+          <div className="grid grid-cols-2 gap-2 rounded-2xl border border-[var(--glass-border)] bg-[var(--glass-bg-subtle)] p-4">
+            <span className="text-[var(--text-secondary)]">Effective From:</span>
+            <span className="font-semibold text-right">{formatIndianDate(effectiveFrom)}</span>
+            <span className="text-[var(--text-secondary)]">Monthly Rent:</span>
+            <span className="font-semibold text-right tabular-nums">₹{monthlyRent}</span>
+            <span className="text-[var(--text-secondary)]">Security Deposit:</span>
+            <span className="font-semibold text-right tabular-nums">₹{securityDeposit}</span>
+            <span className="text-[var(--text-secondary)]">Checkout Cleaning:</span>
+            <span className="font-semibold text-right tabular-nums">₹{cleaningCharge}</span>
+            <span className="text-[var(--text-secondary)]">Reason:</span>
+            <span className="font-semibold text-right">{policyNote}</span>
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Property Name</label>
-            <input value={propName} onChange={(e) => setPropName(e.target.value)} className="h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm" />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Tagline</label>
-            <input value={tagline} onChange={(e) => setTagline(e.target.value)} className="h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm" />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Address</label>
-            <input value={address} onChange={(e) => setAddress(e.target.value)} className="h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm" />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Owner Name</label>
-            <input value={ownerName} onChange={(e) => setOwnerName(e.target.value)} className="h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm" />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Owner Phone</label>
-            <input value={ownerPhone} onChange={(e) => setOwnerPhone(e.target.value)} className="h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm" />
-          </div>
-          <div className="sm:col-span-2 flex justify-end">
-            <button type="submit" disabled={me?.role !== "OWNER"} className="btn-primary px-4 py-2 text-xs font-semibold">
-              Save Property Settings
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setPolicyPreviewOpen(false)}
+              className="glass-button-secondary px-4 py-2 text-xs"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={confirmPublishPolicy}
+              className="glass-button-primary px-4 py-2 text-xs font-semibold"
+            >
+              Publish Policy Version
             </button>
           </div>
-        </form>
-      </Card>
-
-      {/* Versioned Financial Policy */}
-      <Card className="p-5 space-y-4">
-        <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
-          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
-          <span>
-            Financial policy changes create a new versioned record effective from the selected date. Existing charges, settlements, and active tenant policies are never altered retroactively.
-          </span>
         </div>
+      </ModalDialog>
 
-        <form onSubmit={saveNewPolicyVersion} className="grid grid-cols-1 gap-4 sm:grid-cols-4">
-          <div>
-            <label className="mb-1 block text-xs font-medium">Effective From</label>
-            <input type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} className="h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm" />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Monthly Rent (₹)</label>
-            <input inputMode="decimal" value={monthlyRent} onChange={(e) => setMonthlyRent(e.target.value)} className="h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm tabular-nums" />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Security Deposit (₹)</label>
-            <input inputMode="decimal" value={securityDeposit} onChange={(e) => setSecurityDeposit(e.target.value)} className="h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm tabular-nums" />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Checkout Cleaning (₹)</label>
-            <input inputMode="decimal" value={cleaningCharge} onChange={(e) => setCleaningCharge(e.target.value)} className="h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm tabular-nums" />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Min Stay (Months)</label>
-            <input inputMode="numeric" value={minStayMonths} onChange={(e) => setMinStayMonths(e.target.value)} className="h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm" />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Notice (Months)</label>
-            <input inputMode="numeric" value={noticeMonths} onChange={(e) => setNoticeMonths(e.target.value)} className="h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm" />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Notice Tolerance (Days)</label>
-            <input inputMode="numeric" value={toleranceDays} onChange={(e) => setToleranceDays(e.target.value)} className="h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm" />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium">Doc Retention (Days)</label>
-            <input inputMode="numeric" value={retentionDays} onChange={(e) => setRetentionDays(e.target.value)} className="h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm" />
-          </div>
-          <div className="sm:col-span-4">
-            <label className="mb-1 block text-xs font-medium">Rental Terms &amp; Conditions</label>
-            <textarea rows={5} value={termsText} onChange={(e) => setTermsText(e.target.value)} className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 text-xs" />
-          </div>
-          <div className="sm:col-span-3">
-            <label className="mb-1 block text-xs font-medium">Version Change Reason *</label>
-            <input required minLength={3} value={policyNote} onChange={(e) => setPolicyNote(e.target.value)} placeholder="e.g. Annual rent revision for new tenancies" className="h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-sm" />
-          </div>
-          <div className="flex items-end justify-end">
-            <button type="submit" disabled={me?.role !== "OWNER"} className="btn-primary h-10 px-4 text-xs font-semibold">
-              Publish New Policy Version
-            </button>
-          </div>
-        </form>
+      <ConfirmDialog
+        open={logoutAllOpen}
+        onClose={() => setLogoutAllOpen(false)}
+        onConfirm={() => void logoutAllSessions()}
+        loading={actionWorking}
+        title="Log Out From All Sessions"
+        message="Invalidate every active login session across all browsers and mobile devices?"
+        consequences={[
+          "You will be signed out of this device and asked to sign in again.",
+          "Any family or owner devices sharing this session will lose access immediately.",
+        ]}
+        confirmLabel="Log Out Everywhere"
+        destructive
+      />
 
-        <div className="border-t border-[var(--border-subtle)] pt-4">
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-            Policy Version History
-          </h3>
-          <div className="space-y-2">
-            {(data.policyVersions || []).map((v: any) => (
-              <div key={v.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] p-2.5 text-xs">
-                <span>
-                  <strong>v{v.versionNumber}</strong> (Effective {formatIndianDate(v.effectiveFrom)}) • {v.notes || "—"}
-                </span>
-                <span>
-                  Rent <MoneyText paise={v.monthlyRentPaise} /> • Deposit <MoneyText paise={v.securityDepositPaise} /> • Cleaning <MoneyText paise={v.cleaningChargePaise} />
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </Card>
+      <ConfirmDialog
+        open={disableMfaOpen}
+        onClose={() => setDisableMfaOpen(false)}
+        onConfirm={() => void toggleMfa("disable")}
+        loading={actionWorking}
+        title="Disable Two-Factor Authentication"
+        message="Remove TOTP authenticator protection from your account?"
+        consequences={[
+          "Sign-in will require only email and password.",
+          "You can re-enable MFA anytime from Security settings.",
+        ]}
+        confirmLabel="Disable MFA"
+        destructive
+      />
     </div>
   );
 }

@@ -13,6 +13,10 @@ import { deriveChargeStatus } from "@/server/services/billing/cycle-calculator";
 import { todayIST } from "@/lib/dates/calendar";
 import { recordAuditLog } from "@/server/services/audit/logger";
 import { isSensitiveDocumentCategory } from "@/server/services/documents/storage-service";
+import {
+  deleteEligibleTenantPermanently,
+  evaluateTenantDeletionEligibility,
+} from "@/server/services/tenancy/tenant-lifecycle-service";
 
 export async function GET(
   _req: NextRequest,
@@ -191,15 +195,18 @@ export async function GET(
       unappliedCreditsPaise,
     });
 
-    const auditHistory = await prisma.auditLog.findMany({
-      where: {
-        propertyId: user.propertyId,
-        entityId: { in: [tenancy.id, tenancy.tenantId] },
-      },
-      include: { actor: { select: { fullName: true } } },
-      orderBy: { createdAt: "desc" },
-      take: 40,
-    });
+    const [auditHistory, deletionEligibility] = await Promise.all([
+      prisma.auditLog.findMany({
+        where: {
+          propertyId: user.propertyId,
+          entityId: { in: [tenancy.id, tenancy.tenantId] },
+        },
+        include: { actor: { select: { fullName: true } } },
+        orderBy: { createdAt: "desc" },
+        take: 40,
+      }),
+      evaluateTenantDeletionEligibility(prisma, tenancy.id),
+    ]);
 
     return NextResponse.json({
       tenancy: {
@@ -223,6 +230,7 @@ export async function GET(
         policyVersion: tenancy.policyVersion,
         currentBed: tenancy.currentBed,
       },
+      deletionEligibility,
       tenant: tenancy.tenant,
       documents: tenancy.tenant.documents.map((d) => ({
         id: d.id,
@@ -299,21 +307,32 @@ export async function GET(
   }
 }
 
+const contactEditSchema = z.object({
+  contactType: z.enum(["PARENT", "GUARDIAN", "LOCAL_REFERENCE"]),
+  fullName: z.string().trim().min(2, "Contact name must be at least 2 characters").max(120),
+  relationship: z.string().trim().min(2).max(60),
+  primaryPhone: z.string().trim().min(10, "Enter a valid 10-digit contact mobile").max(20),
+  isEmergencyContact: z.boolean().default(false),
+});
+
 const patchTenantSchema = z.object({
-  fullLegalName: z.string().trim().min(2).max(120).optional(),
+  fullLegalName: z.string().trim().min(2, "Tenant full legal name is required").max(120).optional(),
   preferredName: z.string().trim().max(80).optional().nullable(),
-  mobileNumber: z.string().trim().min(10).max(20).optional(),
+  mobileNumber: z.string().trim().min(10, "Enter a valid 10-digit Indian mobile number").max(20).optional(),
   altMobileNumber: z.string().trim().max(20).optional().nullable(),
-  email: z.string().trim().email().optional().nullable().or(z.literal("")),
-  permanentAddress: z.string().trim().min(4).max(400).optional(),
+  email: z.string().trim().email("Enter a valid email address").optional().nullable().or(z.literal("")),
+  permanentAddress: z.string().trim().min(4, "Permanent address is required").max(400).optional(),
   hometown: z.string().trim().max(100).optional().nullable(),
   city: z.string().trim().max(100).optional().nullable(),
   state: z.string().trim().max(100).optional().nullable(),
+  pinCode: z.string().trim().max(10).optional().nullable(),
   occupation: z.string().trim().max(120).optional().nullable(),
   personalNotes: z.string().trim().max(1000).optional().nullable(),
   companyName: z.string().trim().max(160).optional().nullable(),
   employeeId: z.string().trim().max(80).optional().nullable(),
   designation: z.string().trim().max(120).optional().nullable(),
+  officeAddress: z.string().trim().max(250).optional().nullable(),
+  contacts: z.array(contactEditSchema).optional(),
   isArchived: z.boolean().optional(),
 });
 
@@ -330,10 +349,35 @@ export async function PATCH(
     const updated = await prisma.$transaction(async (tx) => {
       const tenancy = await tx.tenancy.findUniqueOrThrow({
         where: { id },
-        include: { tenant: true },
+        include: {
+          tenant: true,
+          settlements: true,
+        },
       });
       if (tenancy.propertyId !== user.propertyId) {
         throw new Error("Cross-property access forbidden");
+      }
+
+      if (body.isArchived === true) {
+        if (
+          tenancy.status === "ACTIVE" ||
+          tenancy.status === "NOTICE_SERVING" ||
+          tenancy.status === "UPCOMING"
+        ) {
+          throw new Error(
+            "Cannot archive an active, upcoming, or notice-serving tenant. Complete physical checkout and settlement first."
+          );
+        }
+        const pendingSettlement = tenancy.settlements.find((s) =>
+          ["DRAFT", "PENDING_OWNER_APPROVAL", "APPROVED", "REFUND_PENDING"].includes(
+            s.status
+          )
+        );
+        if (pendingSettlement) {
+          throw new Error(
+            "Cannot archive while a settlement approval or deposit refund payout is pending."
+          );
+        }
       }
 
       const tenant = await tx.tenant.update({
@@ -348,6 +392,7 @@ export async function PATCH(
           ...(body.hometown !== undefined ? { hometown: body.hometown } : {}),
           ...(body.city !== undefined ? { city: body.city } : {}),
           ...(body.state !== undefined ? { state: body.state } : {}),
+          ...(body.pinCode !== undefined ? { pinCode: body.pinCode } : {}),
           ...(body.occupation !== undefined ? { occupation: body.occupation } : {}),
           ...(body.personalNotes !== undefined ? { personalNotes: body.personalNotes } : {}),
           ...(body.isArchived !== undefined ? { isArchived: body.isArchived } : {}),
@@ -357,7 +402,8 @@ export async function PATCH(
       if (
         body.companyName !== undefined ||
         body.employeeId !== undefined ||
-        body.designation !== undefined
+        body.designation !== undefined ||
+        body.officeAddress !== undefined
       ) {
         await tx.tenantEmployment.upsert({
           where: { tenantId: tenancy.tenantId },
@@ -365,21 +411,46 @@ export async function PATCH(
             ...(body.companyName !== undefined ? { companyName: body.companyName } : {}),
             ...(body.employeeId !== undefined ? { employeeId: body.employeeId } : {}),
             ...(body.designation !== undefined ? { designation: body.designation } : {}),
+            ...(body.officeAddress !== undefined ? { officeAddress: body.officeAddress } : {}),
           },
           create: {
             tenantId: tenancy.tenantId,
             companyName: body.companyName ?? null,
             employeeId: body.employeeId ?? null,
             designation: body.designation ?? null,
+            officeAddress: body.officeAddress ?? null,
           },
         });
       }
+
+      if (body.contacts !== undefined) {
+        await tx.tenantContact.deleteMany({ where: { tenantId: tenancy.tenantId } });
+        for (const c of body.contacts) {
+          await tx.tenantContact.create({
+            data: {
+              tenantId: tenancy.tenantId,
+              contactType: c.contactType,
+              fullName: c.fullName,
+              relationship: c.relationship,
+              primaryPhone: c.primaryPhone,
+              isEmergencyContact: c.isEmergencyContact,
+            },
+          });
+        }
+      }
+
+      const actionName =
+        body.isArchived === true
+          ? "TENANT_ARCHIVED"
+          : body.isArchived === false
+            ? "TENANT_RESTORED"
+            : "TENANT_UPDATED";
 
       await recordAuditLog(tx, {
         propertyId: user.propertyId,
         actorId: user.id,
         actorRole: user.role,
-        action: "TENANT_UPDATED",
+        action: actionName,
         entityType: "Tenant",
         entityId: tenant.id,
         newValues: body,
@@ -391,5 +462,22 @@ export async function PATCH(
     return NextResponse.json({ tenant: updated });
   } catch (error) {
     return handleRouteError(error, "tenants/[id]/patch");
+  }
+}
+
+export async function DELETE(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const user = await requireAuth();
+    const { id } = await context.params;
+    const body = await req.json().catch(() => ({}));
+    const reason = String(body?.reason || "Draft or accidental entry deletion");
+
+    const result = await deleteEligibleTenantPermanently(prisma, user, id, reason);
+    return NextResponse.json(result);
+  } catch (error) {
+    return handleRouteError(error, "tenants/[id]/delete");
   }
 }

@@ -14,6 +14,7 @@ const eslintConfig = defineConfig([
     "playwright-report/**",
     "test-results/**",
     "src/generated/**",
+    "public/pdf.worker.min.mjs",
   ]),
   {
     rules: {

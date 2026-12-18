@@ -18,13 +18,14 @@ export default async function PortalLayout({
 
   const property = await prisma.property.findUnique({
     where: { id: user.propertyId },
-    select: { appName: true, name: true },
+    select: { appName: true, tagline: true, name: true },
   });
 
   return (
     <AppShell
       user={user}
       appName={property?.appName || "CotLedger"}
+      tagline={property?.tagline || "Every cot. Every tenant. Every payment."}
       propertyName={property?.name || "Talegaon 2 BHK"}
     >
       {children}

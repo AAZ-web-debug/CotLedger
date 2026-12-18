@@ -348,6 +348,37 @@ export async function verifyTenantDocument(
   });
 }
 
+export async function removeStoredDocumentFile(storagePath: string): Promise<void> {
+  const env = getEnv();
+  if (env.STORAGE_PROVIDER === "supabase") {
+    const { createClient } = await import("@supabase/supabase-js");
+    const supabase = createClient(
+      env.NEXT_PUBLIC_SUPABASE_URL!,
+      env.SUPABASE_SERVICE_ROLE_KEY!,
+      { auth: { autoRefreshToken: false, persistSession: false } }
+    );
+    const { error } = await supabase.storage
+      .from(env.SUPABASE_STORAGE_BUCKET)
+      .remove([storagePath]);
+    if (error) {
+      throw new Error(`Storage cleanup failed: ${error.message}`);
+    }
+  } else {
+    const root = getLocalStorageRoot();
+    const fullPath = path.resolve(root, storagePath);
+    if (!fullPath.startsWith(root)) {
+      throw new AuthorizationError("Invalid storage path");
+    }
+    try {
+      await fs.unlink(fullPath);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+        throw err;
+      }
+    }
+  }
+}
+
 export async function deleteTenantDocument(
   prisma: PrismaClient,
   actor: AuthContextUser,
@@ -363,19 +394,7 @@ export async function deleteTenantDocument(
     throw new AuthorizationError("Cross-property access forbidden");
   }
 
-  const env = getEnv();
-  if (env.STORAGE_PROVIDER === "supabase") {
-    const { createClient } = await import("@supabase/supabase-js");
-    const supabase = createClient(
-      env.NEXT_PUBLIC_SUPABASE_URL!,
-      env.SUPABASE_SERVICE_ROLE_KEY!,
-      { auth: { autoRefreshToken: false, persistSession: false } }
-    );
-    await supabase.storage.from(env.SUPABASE_STORAGE_BUCKET).remove([doc.storagePath]);
-  } else {
-    const fullPath = path.join(getLocalStorageRoot(), doc.storagePath);
-    await fs.unlink(fullPath).catch(() => {});
-  }
+  await removeStoredDocumentFile(doc.storagePath).catch(() => {});
 
   return prisma.$transaction(async (tx) => {
     const updated = await tx.tenantDocument.update({

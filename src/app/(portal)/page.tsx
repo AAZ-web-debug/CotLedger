@@ -14,11 +14,33 @@ export default async function DashboardPage() {
     redirect("/login");
   }
   await syncSystemNotifications(prisma, user.propertyId);
-  const snapshot = await getDashboardSnapshot(prisma, user.propertyId);
+  const [snapshot, recentLogs] = await Promise.all([
+    getDashboardSnapshot(prisma, user.propertyId),
+    prisma.auditLog.findMany({
+      where: { propertyId: user.propertyId },
+      orderBy: { createdAt: "desc" },
+      take: 6,
+      include: {
+        actor: { select: { fullName: true } },
+      },
+    }),
+  ]);
+
+  const recentActivity = recentLogs.map((l) => ({
+    id: l.id,
+    action: l.action,
+    entityType: l.entityType,
+    summary: l.reason
+      ? `${l.action.replace(/_/g, " ")} — ${l.reason}`
+      : `${l.action.replace(/_/g, " ")} (${l.entityType})`,
+    actorName: l.actor?.fullName || l.actorRole,
+    createdAt: l.createdAt.toISOString(),
+  }));
 
   return (
     <DashboardClient
       initialData={JSON.parse(JSON.stringify(snapshot))}
+      recentActivity={recentActivity}
       userName={user.fullName}
     />
   );

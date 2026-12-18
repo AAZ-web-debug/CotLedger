@@ -28,9 +28,20 @@ export default function RootLayout({
         <meta name="color-scheme" content="light dark" />
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
-      <body className="min-h-dvh antialiased">
+      <body className="relative min-h-dvh antialiased">
+        <div className="ambient-canvas" aria-hidden="true" />
         {children}
-        <Toaster position="top-right" richColors closeButton />
+        <Toaster
+          position="top-right"
+          richColors
+          closeButton
+          toastOptions={{
+            classNames: {
+              toast:
+                "!rounded-xl !border !border-[var(--glass-border)] !bg-[var(--glass-bg-strong)] !backdrop-blur-xl !shadow-xl !text-[var(--text-primary)]",
+            },
+          }}
+        />
       </body>
     </html>
   );

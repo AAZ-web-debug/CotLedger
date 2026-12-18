@@ -3,7 +3,7 @@
 import React, { useSyncExternalStore } from "react";
 import { Monitor, Moon, Sun } from "lucide-react";
 
-type ThemePref = "system" | "light" | "dark";
+export type ThemePref = "system" | "light" | "dark";
 
 const THEME_KEY = "cotledger-color-scheme";
 const listeners = new Set<() => void>();
@@ -28,41 +28,46 @@ function getThemeSnapshot(): ThemePref {
   return "system";
 }
 
-export function ThemeToggle({ compact = false }: { compact?: boolean }) {
-  const pref = useSyncExternalStore<ThemePref>(
+export function useThemePreference(): ThemePref {
+  return useSyncExternalStore<ThemePref>(
     subscribeTheme,
     getThemeSnapshot,
     () => "system"
   );
+}
 
-  function applyTheme(next: ThemePref) {
-    const meta = document.querySelector('meta[name="color-scheme"]');
-    if (next === "system") {
-      try {
-        localStorage.removeItem(THEME_KEY);
-      } catch {}
-      if (meta) meta.setAttribute("content", "light dark");
-    } else {
-      try {
-        localStorage.setItem(THEME_KEY, next);
-      } catch {}
-      if (meta) meta.setAttribute("content", next);
-    }
-    listeners.forEach((cb) => cb());
+export function setThemePreference(next: ThemePref) {
+  const meta = document.querySelector('meta[name="color-scheme"]');
+  if (next === "system") {
+    try {
+      localStorage.removeItem(THEME_KEY);
+    } catch {}
+    if (meta) meta.setAttribute("content", "light dark");
+  } else {
+    try {
+      localStorage.setItem(THEME_KEY, next);
+    } catch {}
+    if (meta) meta.setAttribute("content", next);
   }
+  listeners.forEach((cb) => cb());
+}
+
+export function ThemeToggle({ compact = false }: { compact?: boolean }) {
+  const pref = useThemePreference();
 
   if (compact) {
     const cycle = () => {
       const order: ThemePref[] = ["system", "light", "dark"];
       const next = order[(order.indexOf(pref) + 1) % order.length]!;
-      applyTheme(next);
+      setThemePreference(next);
     };
     return (
       <button
         type="button"
         onClick={cycle}
         aria-label={`Theme: ${pref}. Click to switch theme`}
-        className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+        title={`Theme: ${pref} (click to cycle)`}
+        className="glass-button-secondary inline-flex h-9 w-9 items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
       >
         {pref === "dark" ? (
           <Moon className="h-4 w-4" aria-hidden="true" />
@@ -79,7 +84,7 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
     <div
       role="group"
       aria-label="Color theme"
-      className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1"
+      className="inline-flex rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg-subtle)] p-1 backdrop-blur-md"
     >
       {(
         [
@@ -94,10 +99,10 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
             key={id}
             type="button"
             aria-pressed={active}
-            onClick={() => applyTheme(id)}
+            onClick={() => setThemePreference(id)}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
               active
-                ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs"
+                ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm ring-1 ring-[var(--accent-border)]"
                 : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >

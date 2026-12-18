@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none">
+  <defs>
+    <linearGradient id="cl-bg" x1="4" y1="2" x2="36" y2="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#352EB0" />
+      <stop offset="55%" stop-color="#1F1A71" />
+      <stop offset="100%" stop-color="#120E47" />
+    </linearGradient>
+    <linearGradient id="cl-shine" x1="6" y1="3" x2="28" y2="26" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="36" height="36" rx="11" fill="url(#cl-bg)" />
+  <rect x="2.5" y="2.5" width="35" height="35" rx="10.5" stroke="url(#cl-shine)" stroke-width="1" />
+  <path d="M11 14.5C11 12.567 12.567 11 14.5 11H25.5C27.433 11 29 12.567 29 14.5V17" stroke="#E0E2FF" stroke-width="2" stroke-linecap="round" />
+  <rect x="10.5" y="18" width="19" height="4.5" rx="2.25" fill="#FFFFFF" fill-opacity="0.95" />
+  <path d="M13 22.5V28.5M27 22.5V28.5" stroke="#C7CBFF" stroke-width="2" stroke-linecap="round" />
+  <path d="M17 26.25H23" stroke="#10B981" stroke-width="2.1" stroke-linecap="round" />
+</svg>

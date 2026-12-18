@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
     const formData = await req.formData();
 
     const file = formData.get("file");
-    const tenantId = String(formData.get("tenantId") || "");
+    let tenantId = String(formData.get("tenantId") || "");
     const tenancyId = formData.get("tenancyId") ? String(formData.get("tenancyId")) : null;
     const category = String(formData.get("category") || "") as DocumentCategory;
     const maskedReference = formData.get("maskedReference")
@@ -78,6 +78,13 @@ export async function POST(req: NextRequest) {
 
     if (!(file instanceof File)) {
       return NextResponse.json({ error: "Document file is required" }, { status: 400 });
+    }
+    if (!tenantId && tenancyId) {
+      const t = await prisma.tenancy.findUnique({
+        where: { id: tenancyId },
+        select: { tenantId: true },
+      });
+      if (t) tenantId = t.tenantId;
     }
     if (!tenantId || !category) {
       return NextResponse.json(

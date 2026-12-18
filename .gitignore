@@ -34,3 +34,11 @@ yarn-error.log*
 # TypeScript
 *.tsbuildinfo
 next-env.d.ts
+
+# Additional security exclusions
+.env.*
+!.env.example
+/.tmp-e2e-*/
+/.tmp-e2e-*
+/.vercel/
+*.key

@@ -4,7 +4,10 @@ import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 
 async function main() {
-  const dataDir = path.resolve(process.cwd(), ".local-pgdata");
+  const dataDir = path.resolve(
+    process.cwd(),
+    process.env.LOCAL_PG_DATA_DIR || ".local-pgdata"
+  );
   fs.mkdirSync(dataDir, { recursive: true });
 
   const port = Number(process.env.LOCAL_PG_PORT || 5432);

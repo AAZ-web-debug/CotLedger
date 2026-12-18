@@ -30,6 +30,22 @@ export async function GET(req: NextRequest) {
             include: { bed: { include: { room: true } } },
           },
           checklist: true,
+          openingBalance: { select: { id: true } },
+          _count: {
+            select: {
+              charges: true,
+              payments: true,
+              depositTxns: true,
+              creditEntries: true,
+              settlements: true,
+              receipts: true,
+              occupancies: true,
+              notices: true,
+              complaints: true,
+              electricityAllocations: true,
+              reminders: true,
+            },
+          },
         },
         orderBy: { createdAt: "desc" },
       }),
@@ -40,6 +56,7 @@ export async function GET(req: NextRequest) {
 
     const filtered = tenancies
       .filter((t) => {
+        if (tab === "ALL") return !t.tenant.isArchived;
         if (tab === "ARCHIVED") return t.tenant.isArchived;
         if (t.tenant.isArchived) return false;
         if (tab === "ACTIVE") return t.status === "ACTIVE";
@@ -64,6 +81,20 @@ export async function GET(req: NextRequest) {
       .map((t) => {
         const ledger = ledgerMap.get(t.id);
         const bed = t.currentBed ?? t.occupancies[0]?.bed ?? null;
+        const dependencyCount =
+          t._count.charges +
+          t._count.payments +
+          t._count.depositTxns +
+          t._count.creditEntries +
+          t._count.settlements +
+          t._count.receipts +
+          t._count.occupancies +
+          t._count.notices +
+          t._count.complaints +
+          t._count.electricityAllocations +
+          t._count.reminders +
+          (t.openingBalance ? 1 : 0);
+
         return {
           tenancyId: t.id,
           tenantId: t.tenantId,
@@ -82,6 +113,10 @@ export async function GET(req: NextRequest) {
           availableDepositPaise: ledger?.summary.availableDepositPaise ?? 0,
           pendingDepositPaise: ledger?.summary.pendingDepositPaise ?? 0,
           documentCount: t.tenant.documents.length,
+          canArchive:
+            !t.tenant.isArchived && (t.status === "VACATED" || t.status === "DRAFT"),
+          canRestore: t.tenant.isArchived,
+          canDelete: user.role === "OWNER" && dependencyCount === 0,
         };
       });
 

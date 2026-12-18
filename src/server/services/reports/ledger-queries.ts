@@ -575,6 +575,9 @@ export async function getDashboardSnapshot(
         status: activeTenancy?.status === "NOTICE_SERVING" ? "NOTICE_PERIOD" : b.status,
         rawBedStatus: b.status,
         tenancyId: activeTenancy?.id ?? null,
+        tenantId: activeTenancy?.tenantId ?? null,
+        tenantCode: activeTenancy?.tenant.tenantCode ?? null,
+        tenancyStatus: activeTenancy?.status ?? null,
         tenantName: activeTenancy?.tenant.fullLegalName ?? null,
         joiningDate: activeTenancy
           ? utcDateToLocalDate(activeTenancy.joiningDate)

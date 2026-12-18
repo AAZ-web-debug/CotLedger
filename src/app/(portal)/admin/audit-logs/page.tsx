@@ -1,14 +1,22 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { Activity } from "lucide-react";
-import { Card, PageHeader, SkeletonBlock } from "@/components/ui/primitives";
-import { toast } from "sonner";
+import React, { useEffect, useMemo, useState } from "react";
+import { Activity, Search } from "lucide-react";
+import {
+  EmptyState,
+  GlassCard,
+  PageHeader,
+  SkeletonBlock,
+  TimelineList,
+} from "@/components/ui/primitives";
+import { notify } from "@/components/ui/feedback";
 
 export default function AuditLogsPage() {
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [entityFilter, setEntityFilter] = useState("ALL");
 
   useEffect(() => {
     fetch("/api/admin/audit-logs")
@@ -19,61 +27,106 @@ export default function AuditLogsPage() {
       })
       .catch((err) => {
         setError(err.message);
-        toast.error(err.message);
+        notify.error("Could not load activity logs", err.message);
       })
       .finally(() => setLoading(false));
   }, []);
+
+  const entities = useMemo(() => {
+    const s = new Set<string>();
+    logs.forEach((l) => {
+      if (l.entityType) s.add(l.entityType);
+    });
+    return [...s].sort();
+  }, [logs]);
+
+  const filteredLogs = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return logs.filter((l) => {
+      if (entityFilter !== "ALL" && l.entityType !== entityFilter) return false;
+      if (!q) return true;
+      return (
+        String(l.action || "").toLowerCase().includes(q) ||
+        String(l.summary || "").toLowerCase().includes(q) ||
+        String(l.entityType || "").toLowerCase().includes(q) ||
+        String(l.actor?.fullName || l.actorRole || "").toLowerCase().includes(q)
+      );
+    });
+  }, [logs, entityFilter, query]);
 
   if (loading) return <SkeletonBlock className="h-64" />;
 
   return (
     <div className="space-y-6">
       <PageHeader
+        eyebrow="Append-Only Governance"
         title="Activity & Audit Logs"
-        subtitle="Immutable append-only operational and financial audit trail (sensitive identity data and tokens scrubbed)"
+        subtitle="Immutable operational and financial audit timeline (sensitive identity numbers and tokens scrubbed automatically)."
       />
 
       {error ? (
-        <Card className="p-6 text-sm text-red-600">{error}</Card>
+        <GlassCard className="p-6 text-sm text-[var(--danger-ink)]">{error}</GlassCard>
       ) : (
-        <Card className="p-0 overflow-hidden">
-          <div className="border-b border-[var(--border-subtle)] px-4 py-3 flex items-center gap-2">
-            <Activity className="h-4 w-4 text-blue-600" aria-hidden="true" />
-            <h2 className="text-sm font-semibold">Latest 200 Audit Events</h2>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 text-[var(--text-secondary)]">
-                <tr>
-                  <th scope="col" className="px-4 py-3 font-medium">Timestamp</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Actor</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Action</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Entity</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Details / Reason</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
-                {logs.map((l) => (
-                  <tr key={l.id}>
-                    <td className="px-4 py-2.5 whitespace-nowrap text-[var(--text-secondary)]">
-                      {new Date(l.createdAt).toLocaleString("en-IN")}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <span className="font-medium">{l.actor?.fullName || l.actorRole}</span>
-                      <span className="block text-[10px] text-[var(--text-secondary)]">{l.actorRole}</span>
-                    </td>
-                    <td className="px-4 py-2.5 font-semibold">{l.action}</td>
-                    <td className="px-4 py-2.5 text-[var(--text-secondary)]">{l.entityType}</td>
-                    <td className="px-4 py-2.5 max-w-md truncate text-[var(--text-secondary)]">
-                      {l.reason ? `${l.reason} • ` : ""}
-                      {l.newValues ? JSON.stringify(l.newValues) : "—"}
-                    </td>
-                  </tr>
+        <div className="space-y-4">
+          <GlassCard className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2 text-xs">
+              <label htmlFor="audit-entity" className="font-medium text-[var(--text-secondary)]">
+                Entity:
+              </label>
+              <select
+                id="audit-entity"
+                value={entityFilter}
+                onChange={(e) => setEntityFilter(e.target.value)}
+                className="glass-input h-9 px-3 text-xs font-medium"
+              >
+                <option value="ALL">All Entities</option>
+                {entities.map((e) => (
+                  <option key={e} value={e}>
+                    {e}
+                  </option>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+              </select>
+            </div>
+
+            <search className="relative w-full sm:w-72">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-secondary)]"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                aria-label="Filter audit logs"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search actor, action, or summary..."
+                className="glass-input h-9 w-full pl-9 pr-3 text-xs"
+              />
+            </search>
+          </GlassCard>
+
+          <GlassCard>
+            {filteredLogs.length === 0 ? (
+              <EmptyState
+                icon={<Activity className="h-6 w-6" aria-hidden="true" />}
+                title="No matching activity logs"
+                description="Financial changes, onboarding, settlements, and security actions are recorded here automatically."
+              />
+            ) : (
+              <TimelineList
+                items={filteredLogs.map((l) => ({
+                  id: l.id,
+                  title: l.action.replace(/_/g, " "),
+                  subtitle: `${l.actor?.fullName || l.actorRole} (${l.actorRole}) · ${l.entityType}${
+                    l.reason ? ` · Reason: ${l.reason}` : ""
+                  }`,
+                  timestamp: new Date(l.createdAt).toLocaleString("en-IN"),
+                  badge: { label: l.entityType, variant: "neutral" },
+                  tone: "brand",
+                }))}
+              />
+            )}
+          </GlassCard>
+        </div>
       )}
     </div>
   );

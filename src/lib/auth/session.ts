@@ -283,31 +283,65 @@ export async function revokeAllUserSessions(
 
 export function handleRouteError(error: unknown, scope = "api"): NextResponse {
   if (error instanceof AuthenticationError) {
-    return NextResponse.json({ error: error.message }, { status: 401 });
+    return NextResponse.json(
+      { error: error.message || "Your session has expired. Please sign in again.", code: "SESSION_EXPIRED" },
+      { status: 401 }
+    );
   }
   if (error instanceof AuthorizationError) {
-    return NextResponse.json({ error: error.message }, { status: 403 });
+    return NextResponse.json(
+      { error: error.message || "You do not have permission to perform this action.", code: "FORBIDDEN" },
+      { status: 403 }
+    );
   }
   if (error instanceof Error) {
-    if (error.name === "ZodError") {
+    if (error.name === "ZodError" && "issues" in error && Array.isArray((error as { issues: unknown[] }).issues)) {
+      const issues = (error as { issues: Array<{ path?: Array<string | number>; message: string }> }).issues;
+      const firstMsg = issues[0]?.message || "Please check the highlighted fields.";
+      const fieldErrors: Record<string, string> = {};
+      for (const issue of issues) {
+        const key = issue.path?.join(".") || "_form";
+        if (!fieldErrors[key]) fieldErrors[key] = issue.message;
+      }
       return NextResponse.json(
-        { error: "Validation failed", details: error.message },
+        { error: firstMsg, code: "VALIDATION_ERROR", fieldErrors },
         { status: 400 }
       );
     }
+
+    const prismaCode = (error as { code?: string }).code;
+    if (prismaCode === "P2002") {
+      return NextResponse.json(
+        { error: "A conflicting record already exists with these details.", code: "CONFLICT" },
+        { status: 409 }
+      );
+    }
+    if (prismaCode === "P2003") {
+      return NextResponse.json(
+        { error: "This record is linked to active financial or occupancy history and cannot be removed.", code: "DEPENDENCY_LOCKED" },
+        { status: 409 }
+      );
+    }
+    if (prismaCode === "P2025") {
+      return NextResponse.json(
+        { error: "The requested record could not be found.", code: "NOT_FOUND" },
+        { status: 404 }
+      );
+    }
+
     const lower = error.message.toLowerCase();
     if (
       lower.includes("not found") ||
       lower.includes("no record was found")
     ) {
-      return NextResponse.json({ error: "Record not found" }, { status: 404 });
+      return NextResponse.json({ error: "Record not found", code: "NOT_FOUND" }, { status: 404 });
     }
     if (
       lower.includes("already") ||
       lower.includes("unique constraint") ||
       lower.includes("duplicate")
     ) {
-      return NextResponse.json({ error: error.message }, { status: 409 });
+      return NextResponse.json({ error: error.message, code: "CONFLICT" }, { status: 409 });
     }
     if (
       lower.includes("required") ||
@@ -315,15 +349,18 @@ export function handleRouteError(error: unknown, scope = "api"): NextResponse {
       lower.includes("exceeds") ||
       lower.includes("cannot") ||
       lower.includes("not available") ||
-      lower.includes("forbidden")
+      lower.includes("forbidden") ||
+      lower.includes("blocked") ||
+      lower.includes("approval") ||
+      lower.includes("maintenance")
     ) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
+      return NextResponse.json({ error: error.message, code: "BUSINESS_RULE" }, { status: 400 });
     }
   }
 
   logServerError(scope, error);
   return NextResponse.json(
-    { error: "An unexpected server error occurred. Please try again." },
+    { error: "Unable to complete your request right now. Please try again shortly.", code: "SERVER_ERROR" },
     { status: 500 }
   );
 }

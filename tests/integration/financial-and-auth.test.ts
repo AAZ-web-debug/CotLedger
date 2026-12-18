@@ -36,6 +36,10 @@ import {
   signLocalDownloadToken,
   verifyLocalDownloadToken,
 } from "@/server/services/documents/storage-service";
+import {
+  deleteEligibleTenantPermanently,
+  evaluateTenantDeletionEligibility,
+} from "@/server/services/tenancy/tenant-lifecycle-service";
 
 let db: PGlite;
 let socketServer: PGLiteSocketServer;
@@ -505,5 +509,87 @@ describe("PostgreSQL Integration: Financial Integrity, Constraints & RBAC", () =
     const validExp = Math.floor(Date.now() / 1000) + 60;
     const validSig = signLocalDownloadToken(docId, validExp);
     expect(verifyLocalDownloadToken(docId, validExp, validSig)).toBe(true);
+  });
+
+  it("allows owner to permanently delete clean draft tenant & release cot, while blocking records with financial history", async () => {
+    // 1. Historical tenant1TenancyId has charges, payments & occupancies -> MUST be blocked
+    const blockedElig = await evaluateTenantDeletionEligibility(prisma, tenant1TenancyId);
+    expect(blockedElig.eligible).toBe(false);
+    expect(blockedElig.blockers.length).toBeGreaterThan(0);
+
+    await expect(
+      deleteEligibleTenantPermanently(
+        prisma,
+        ownerActor,
+        tenant1TenancyId,
+        "Attempt delete tenant with ledger"
+      )
+    ).rejects.toThrow(/Cannot permanently delete/);
+
+    // 2. Create a clean DRAFT tenant holding an available vacant bed without ledger/occupancies
+    const vacantBed = await prisma.bed.findFirstOrThrow({
+      where: { propertyId, status: "VACANT" },
+    });
+    const draftTenant = await prisma.tenant.create({
+      data: {
+        propertyId,
+        tenantCode: "CL-DRAFT-DEL-01",
+        fullLegalName: "Accidental Draft Entry",
+        mobileNumber: "9899887766",
+        permanentAddress: "Pune",
+      },
+    });
+    const policy = await prisma.rentalPolicyVersion.findFirstOrThrow({
+      where: { propertyId },
+    });
+    const draftTenancy = await prisma.tenancy.create({
+      data: {
+        propertyId,
+        tenantId: draftTenant.id,
+        policyVersionId: policy.id,
+        currentBedId: vacantBed.id,
+        joiningDate: new Date("2026-12-18T00:00:00Z"),
+        rentCycleAnchorDay: 18,
+        monthlyRentPaise: 200000,
+        requiredDepositPaise: 500000,
+        minimumStayCompletionDate: new Date("2027-06-18T00:00:00Z"),
+        billingCommencementDate: new Date("2026-12-18T00:00:00Z"),
+        status: "DRAFT",
+      },
+    });
+
+    // Family member (non-owner) MUST be blocked even for clean draft
+    await expect(
+      deleteEligibleTenantPermanently(
+        prisma,
+        familyActor,
+        draftTenancy.id,
+        "Non-owner delete attempt"
+      )
+    ).rejects.toThrow(AuthorizationError);
+
+    // Owner permanently deletes clean draft & verifies bed stays VACANT and records removed
+    const elig = await evaluateTenantDeletionEligibility(prisma, draftTenancy.id);
+    expect(elig.eligible).toBe(true);
+    expect(elig.willReleaseBedCode).toBe(vacantBed.code);
+
+    const delResult = await deleteEligibleTenantPermanently(
+      prisma,
+      ownerActor,
+      draftTenancy.id,
+      "Accidental test entry"
+    );
+    expect(delResult.deletedTenancyId).toBe(draftTenancy.id);
+    expect(delResult.releasedBedCode).toBe(vacantBed.code);
+
+    const bedAfter = await prisma.bed.findUniqueOrThrow({
+      where: { id: vacantBed.id },
+    });
+    expect(bedAfter.status).toBe("VACANT");
+
+    const deletedTenantRow = await prisma.tenant.findUnique({
+      where: { id: draftTenant.id },
+    });
+    expect(deletedTenantRow).toBeNull();
   });
 });
